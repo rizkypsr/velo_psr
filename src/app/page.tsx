@@ -1,103 +1,213 @@
-import Image from "next/image";
+"use client";
+
+import { useAgent } from "@/hooks/use-agent";
+import { useAzureSpeech } from "@/hooks/use-azure-speech";
+import { useEffect, useState } from "react";
+import { ChatPanel } from "@/components/ChatPanel";
+import { VideoContainer } from "@/components/VideoContainer";
+import { LogoutButton } from "@/components/auth/LogoutButton";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Settings } from "lucide-react";
+
+type AppMode = 'chat' | 'voice';
+
 
 export default function Home() {
-  return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+  const [appMode, setAppMode] = useState<AppMode>('chat');
+  const [inputMessage, setInputMessage] = useState<string>("")
+  const [showThinking, setShowThinking] = useState<boolean>(false)
+  const [isSafari, setIsSafari] = useState(false);
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+
+  const {
+    isConnected,
+    isConnecting,
+    messages,
+    agent,
+    videoState,
+    isLoading,
+    idleVideoRef: didIdleVideoRef,
+    videoRef: didStreamVideoRef,
+    connect,
+    chat
+  } = useAgent();
+  const {
+    transcript,
+    isListening: listening,
+    isConnected: speechConnected,
+    connect: connectSpeech,
+    disconnect: disconnectSpeech,
+    startListening,
+    clearTranscript
+  } = useAzureSpeech()
+
+  useEffect(() => {
+    if (typeof navigator !== "undefined") {
+      const ua = navigator.userAgent.toLowerCase();
+      const isIOS = /iphone|ipad|ipod/.test(ua);
+
+      let browser: "safari" | "chrome" | "firefox" | "edge" | "other" = "other";
+
+      if (isIOS) {
+        if (/crios/.test(ua)) browser = "chrome";
+        else if (/fxios/.test(ua)) browser = "firefox";
+        else if (/edgios/.test(ua)) browser = "edge";
+        else if (/safari/.test(ua)) browser = "safari";
+      }
+
+      setIsSafari(isIOS);
+    }
+  }, []);
+
+
+  useEffect(() => {
+    const connectAgent = async () => {
+      await connect()
+    }
+    connectAgent()
+  }, [])
+
+  useEffect(() => {
+    if (appMode === 'chat') {
+      disconnectSpeech()
+    } else {
+      connectSpeech()
+    }
+  }, [appMode])
+
+  useEffect(() => {
+    if (speechConnected && appMode === 'voice' && !isSafari) {
+      startListening()
+    }
+  }, [speechConnected, appMode])
+
+
+  useEffect(() => {
+    if (!listening && appMode === 'voice' && transcript !== '') {
+      console.log(transcript);
+
+      try {
+        setShowThinking(true)
+        chat(transcript)
+      } catch (error) {
+        console.log(`Handle Action: ${error}`);
+      } finally {
+        setShowThinking(false)
+      }
+    }
+  }, [listening, appMode, transcript])
+
+  useEffect(() => {
+    if (videoState === 'STOP') {
+
+      if (appMode === 'voice' && !isSafari) {
+        startListening()
+      }
+
+      setInputMessage("")
+      clearTranscript()
+    }
+  }, [videoState])
+
+  const handleAction = async () => {
+    if (!isConnected) return;
+
+    const messageToSend = inputMessage.trim()
+
+    if (!messageToSend) return;
+
+    try {
+      setShowThinking(true)
+      await chat(messageToSend)
+    } catch (error) {
+      console.log(`Handle Action: ${error}`);
+    } finally {
+      setShowThinking(false)
+      setInputMessage("")
+    }
+  }
+
+  return (
+    <div className="h-svh bg-gradient-to-br from-black via-gray-900 to-[#3533CD] relative p-4 md:p-12 overflow-hidden">
+      {/* Background Effects */}
+      <div className="absolute inset-0 bg-black/30" />
+      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-[#3533CD]/20 rounded-full blur-3xl" />
+      <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-blue-500/20 rounded-full blur-3xl" />
+
+      <header className="absolute top-4 left-4 right-4 z-20 w-2/3 mx-auto">
+        <div className="flex justify-end items-center space-x-4">
+          {/* Connection Status */}
+          <div className={`flex items-center space-x-2 px-3 py-2 rounded-lg backdrop-blur-sm border ${isConnected
+            ? 'bg-green-500/20 border-green-400/30 text-green-400'
+            : isConnecting
+              ? 'bg-yellow-500/20 border-yellow-400/30 text-yellow-400'
+              : 'bg-red-500/20 border-red-400/30 text-red-400'
+            }`}>
+            <div className={`w-2 h-2 rounded-full ${isConnected
+              ? 'bg-green-400 animate-pulse'
+              : isConnecting
+                ? 'bg-yellow-400 animate-spin'
+                : 'bg-red-400'
+              }`}></div>
+            <span className="text-xs md:text-sm font-medium">
+              {isConnected ? 'Connected' : isConnecting ? 'Connecting...' : 'Disconnected'}
+            </span>
+          </div>
+          
+          {/* Settings Dropdown */}
+           <DropdownMenu>
+             <DropdownMenuTrigger className="cursor-pointer p-2 rounded-lg bg-black/20 backdrop-blur-xl border border-white/20 hover:bg-white/10 transition-colors">
+               <Settings className="w-4 h-4 text-white" />
+             </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="bg-black/80 backdrop-blur-xl border-white/20">
+              <DropdownMenuItem asChild className="cursor-pointer">
+                 <LogoutButton className="w-full justify-start border-none bg-transparent hover:bg-white/5 hover:text-white text-white" />
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </header>
+
+      <main className="pt-20 flex flex-col lg:flex-row gap-4 lg:gap-6 h-full">
+        {/* Video Panel - Top on mobile, right on desktop */}
+        <div className="order-1 lg:order-2 flex-shrink-0 lg:flex-1 lg:h-full">
+          <VideoContainer
+            didStreamVideoRef={didStreamVideoRef}
+            didIdleVideoRef={didIdleVideoRef}
+            isLoading={isLoading}
+            isConnected={isConnected}
+            isConnecting={isConnecting}
+            connect={connect}
+          />
+        </div>
+
+        {/* Chat Panel - Bottom on mobile, left on desktop */}
+        <div className="order-2 lg:order-1 flex-1 h-80 md:h-full lg:max-w-2xl">
+          <ChatPanel
+            appMode={appMode}
+            setAppMode={setAppMode}
+            inputMessage={inputMessage}
+            setInputMessage={setInputMessage}
+            messages={messages}
+            showThinking={showThinking}
+            isConnected={isConnected}
+            isConnecting={isConnecting}
+            isLoading={isLoading}
+            videoState={videoState}
+            agent={agent}
+            transcript={transcript}
+            listening={listening}
+            isSafari={isSafari}
+            handleAction={handleAction}
+            startListening={startListening}
+          />
         </div>
       </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
     </div>
   );
 }

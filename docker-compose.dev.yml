@@ -1,0 +1,32 @@
+version: '3.8'
+
+services:
+  nextjs-dev:
+    build:
+      context: .
+      dockerfile: docker/dev/Dockerfile
+    ports:
+      - "3010:3010"
+    env_file:
+      - .env.local
+    volumes:
+      # Mount source code for hot reloading
+      - .:/app
+      # Prevent node_modules from being overwritten
+      - /app/node_modules
+      # Mount Next.js cache for faster rebuilds
+      - nextjs_cache:/app/.next
+    environment:
+      - NODE_ENV=development
+      - NEXT_TELEMETRY_DISABLED=1
+    stdin_open: true
+    tty: true
+    networks:
+      - velo_dev
+
+volumes:
+  nextjs_cache:
+
+networks:
+  velo_dev:
+    driver: bridge
